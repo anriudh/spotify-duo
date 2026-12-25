@@ -3,7 +3,6 @@
     <string name="widget_empty">Open the app to finish setup</string>
     <string name="refresh">Refresh</string>
     <string name="album_art">Album art</string>
-    <string name="pick_who_first">Pick who this phone belongs to first.</string>
     <string name="paste_token_first">Paste the device token from the sign-in page.</string>
     <string name="checking">Checking…</string>
     <string name="name_label">Your name, as they\'ll see it</string>

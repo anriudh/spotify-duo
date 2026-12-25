@@ -28,5 +28,6 @@ CREATE TABLE IF NOT EXISTS playback (
 
 CREATE UNIQUE INDEX IF NOT EXISTS idx_users_device_token ON users(device_token);
 
+-- IDs are opaque. Real names live only in display_name, set from the app via POST /me.
 INSERT OR IGNORE INTO users (id, display_name) VALUES ('person_a', 'Person A'), ('person_b', 'Person B');
 INSERT OR IGNORE INTO playback (user_id) VALUES ('person_a'), ('person_b');

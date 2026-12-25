@@ -117,7 +117,7 @@ async function handleState(req: Request, env: Env): Promise<Response> {
     await pollAll(env);
     rows = await loadRows(env);
   }
-  return stateResponse(rows, req.headers.get('If-None-Match'));
+  return stateResponse(rows, caller.id, req.headers.get('If-None-Match'));
 }
 
 async function handleForcedRefresh(req: Request, env: Env): Promise<Response> {
@@ -131,7 +131,7 @@ async function handleForcedRefresh(req: Request, env: Env): Promise<Response> {
     await db.markForced(env, caller.id, now);
     await pollAll(env);
   }
-  return stateResponse(await loadRows(env), null);
+  return stateResponse(await loadRows(env), caller.id, null);
 }
 
 const DISPLAY_NAME_MAX = 20;
@@ -154,7 +154,7 @@ async function handleSetName(req: Request, env: Env): Promise<Response> {
   }
 
   await db.setDisplayName(env, caller.id, name);
-  return stateResponse(await loadRows(env), null);
+  return stateResponse(await loadRows(env), caller.id, null);
 }
 
 interface Rows {
@@ -175,13 +175,15 @@ function isStale({ users, playback }: Rows): boolean {
   return Date.now() - Math.min(...relevant.map((p) => p.polled_at)) > STALE_AFTER_MS;
 }
 
-function stateResponse({ users, playback }: Rows, ifNoneMatch: string | null): Response {
+function stateResponse({ users, playback }: Rows, callerId: string, ifNoneMatch: string | null): Response {
   const byId = new Map(playback.map((p) => [p.user_id, p]));
 
   const payload = users.map((u) => {
     const p = byId.get(u.id);
     return {
       id: u.id,
+      // The device token already says who is asking, so the app never has to.
+      is_self: u.id === callerId,
       display_name: u.display_name,
       needs_login: !u.refresh_token,
       is_playing: p ? p.is_playing === 1 : false,
@@ -197,7 +199,7 @@ function stateResponse({ users, playback }: Rows, ifNoneMatch: string | null): R
     };
   });
 
-  const etag = etagFor(playback, users);
+  const etag = etagFor(playback, users, callerId);
   if (ifNoneMatch === etag) {
     return new Response(null, { status: 304, headers: { ETag: etag } });
   }
@@ -211,13 +213,14 @@ function stateResponse({ users, playback }: Rows, ifNoneMatch: string | null): R
 /**
  * Deliberately excludes polled_at: while a user is idle nothing else changes, so
  * repeat pulls collapse to 304. While playing, progress_ms moves and the client
- * gets a fresh 200.
+ * gets a fresh 200. The caller is included because is_self differs per phone.
  */
-function etagFor(playback: PlaybackRow[], users: UserRow[]): string {
+function etagFor(playback: PlaybackRow[], users: UserRow[], callerId: string): string {
   const linked = new Set(users.filter((u) => u.refresh_token).map((u) => u.id));
   const basis = playback
     .map((r) => [r.user_id, linked.has(r.user_id), r.is_playing, r.track_uri, r.progress_ms, r.device_name].join('|'))
     .sort()
+    .concat(callerId)
     .join('~');
 
   let h = 5381;

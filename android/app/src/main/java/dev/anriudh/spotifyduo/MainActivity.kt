@@ -7,7 +7,6 @@ import android.os.Bundle
 import android.provider.Settings
 import android.widget.Button
 import android.widget.EditText
-import android.widget.RadioButton
 import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
 
@@ -17,8 +16,6 @@ class MainActivity : AppCompatActivity() {
     private lateinit var tokenField: EditText
     private lateinit var nameField: EditText
     private lateinit var result: TextView
-    private lateinit var whoPersonA: RadioButton
-    private lateinit var whoPersonB: RadioButton
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -28,17 +25,11 @@ class MainActivity : AppCompatActivity() {
         tokenField = findViewById(R.id.token)
         nameField = findViewById(R.id.displayName)
         result = findViewById(R.id.result)
-        whoPersonA = findViewById(R.id.whoPersonA)
-        whoPersonB = findViewById(R.id.whoPersonB)
 
         urlField.setText(baseUrl.ifBlank { DEFAULT_BASE_URL })
         tokenField.setText(deviceToken)
         // Prefill from whatever the server last told us this person is called.
-        StateRepository.cached(this)?.users?.firstOrNull { it.id == selfId }?.let { nameField.setText(it.displayName) }
-        when (selfId) {
-            "person_a" -> whoPersonA.isChecked = true
-            "person_b" -> whoPersonB.isChecked = true
-        }
+        StateRepository.cached(this)?.users?.firstOrNull { it.isSelf }?.let { nameField.setText(it.displayName) }
 
         findViewById<Button>(R.id.link).setOnClickListener { openLogin() }
         findViewById<Button>(R.id.save).setOnClickListener { saveAndTest() }
@@ -46,26 +37,14 @@ class MainActivity : AppCompatActivity() {
         findViewById<Button>(R.id.battery).setOnClickListener { openAppSettings() }
     }
 
-    private fun selectedWho(): String? = when {
-        whoPersonA.isChecked -> "person_a"
-        whoPersonB.isChecked -> "person_b"
-        else -> null
-    }
-
     private fun persistFields() {
         baseUrl = urlField.text.toString().ifBlank { DEFAULT_BASE_URL }
         deviceToken = tokenField.text.toString()
-        selectedWho()?.let { selfId = it }
     }
 
     private fun openLogin() {
-        val who = selectedWho()
-        if (who == null) {
-            result.text = getString(R.string.pick_who_first)
-            return
-        }
         persistFields()
-        startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("$baseUrl/auth/login?u=$who")))
+        startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("$baseUrl/auth/login")))
     }
 
     private fun saveAndTest() {

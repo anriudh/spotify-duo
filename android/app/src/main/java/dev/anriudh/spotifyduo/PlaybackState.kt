@@ -3,7 +3,10 @@ package dev.anriudh.spotifyduo
 import org.json.JSONObject
 
 data class UserPlayback(
-    val id: String,
+    /** Position in the Worker's list; decides the colour. */
+    val slot: Int,
+    /** True for the person whose device token this phone holds. */
+    val isSelf: Boolean,
     val displayName: String,
     val needsLogin: Boolean,
     val isPlaying: Boolean,
@@ -59,7 +62,8 @@ data class DuoState(
                     val o = arr!!.getJSONObject(i)
                     add(
                         UserPlayback(
-                            id = o.optString("id"),
+                            slot = i,
+                            isSelf = o.optBoolean("is_self", false),
                             displayName = o.optString("display_name"),
                             needsLogin = o.optBoolean("needs_login", false),
                             isPlaying = o.optBoolean("is_playing", false),

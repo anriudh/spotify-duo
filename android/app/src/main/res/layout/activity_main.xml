@@ -31,33 +31,6 @@
             android:hint="https://..."
             android:inputType="textUri" />
 
-        <TextView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="12dp"
-            android:text="Who is this phone?"
-            android:textStyle="bold" />
-
-        <RadioGroup
-            android:id="@+id/whoGroup"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:orientation="horizontal">
-
-            <RadioButton
-                android:id="@+id/whoPersonA"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="Person A" />
-
-            <RadioButton
-                android:id="@+id/whoPersonB"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginStart="16dp"
-                android:text="Person B" />
-        </RadioGroup>
-
         <Button
             android:id="@+id/link"
             android:layout_width="match_parent"

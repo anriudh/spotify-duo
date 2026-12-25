@@ -39,6 +39,12 @@ Cloudflare Worker ── D1 (playback rows, refresh tokens, display names)
 Latency has two halves, each capped at 15s, so the worst case is ~30s and typically much less.
 The refresh button forces both to zero.
 
+### Whose card is whose
+
+Names never appear in the code. Each person is an opaque ID in D1, and the name on their
+card is whatever they typed into the app, stored in D1 too. The Worker knows who is asking from
+the device token and marks that person `is_self`, so the app needs no "who am I" setting.
+
 ### Why a server at all
 
 - **Honesty about staleness.** If each phone reported its own playback, a phone that's off would
@@ -138,8 +144,8 @@ Needs JDK 17 — Android Studio's bundled JDK 25 is rejected by AGP 8.7:
 cd android && JAVA_HOME=/path/to/jdk-17 ./gradlew assembleDebug
 ```
 
-Install `app/build/outputs/apk/debug/app-debug.apk`, open the app, pick who you are, sign in,
-paste the device token, type the name the other person should see, save. Then grant
+Install `app/build/outputs/apk/debug/app-debug.apk`, open the app, sign in, paste the
+device token, type the name the other person should see, save. Then grant
 **Alarms & reminders**, set Battery to **Unrestricted**, and turn off **Pause app activity if
 unused** — otherwise Android stops a widget app it decides is idle. Add the widget and resize
 it to taste; 3×1 and 4×1 use the compact layout.
@@ -150,7 +156,7 @@ it to taste; 3×1 and 4×1 use the compact layout.
 |---|---|
 | `GET /auth/login?u=<id>` | Starts Spotify OAuth for that user |
 | `GET /auth/callback` | Completes it and shows the device token once |
-| `GET /state` | Both users as JSON. `Authorization: Bearer <device_token>`. Honours `If-None-Match` → `304` while nothing changes |
+| `GET /state` | Both users as JSON, with `is_self` marking the caller. `Authorization: Bearer <device_token>`. Honours `If-None-Match` → `304` while nothing changes |
 | `POST /refresh` | Polls both accounts now. Once per 5s per caller |
 | `POST /me` | `{"display_name": "…"}`, 1–20 chars — how the caller appears on the *other* phone |
 

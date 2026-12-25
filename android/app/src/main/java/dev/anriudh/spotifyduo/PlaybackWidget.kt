@@ -126,9 +126,9 @@ class PlaybackWidget : AppWidgetProvider() {
             views.setViewVisibility(R.id.art, if (art != null) View.VISIBLE else View.GONE)
 
             // Own card says "you"; the custom name only ever shows on the partner's phone.
-            views.setTextViewText(R.id.who, if (user.id == ctx.selfId) "you" else user.displayName)
-            views.setInt(R.id.who, "setBackgroundResource", Person.chipFor(user.id))
-            val bar = Person.barFor(user.id)
+            views.setTextViewText(R.id.who, if (user.isSelf) "you" else user.displayName)
+            views.setInt(R.id.who, "setBackgroundResource", Person.chipFor(user.slot))
+            val bar = Person.barFor(user.slot)
             views.setViewVisibility(Person.otherBar(bar), View.GONE)
 
             when {
@@ -265,10 +265,9 @@ class PlaybackWidget : AppWidgetProvider() {
 
         private fun pickUser(ctx: Context, state: DuoState?): UserPlayback? {
             val users = state?.users?.takeIf { it.isNotEmpty() } ?: return null
-            val self = ctx.selfId
-            val partner = users.firstOrNull { it.id != self }
+            val partner = users.firstOrNull { !it.isSelf }
             // Partner leads: seeing them is the point of the widget.
-            return if (ctx.showingSelf) users.firstOrNull { it.id == self } ?: partner
+            return if (ctx.showingSelf) users.firstOrNull { it.isSelf } ?: partner
             else partner ?: users.first()
         }
 
