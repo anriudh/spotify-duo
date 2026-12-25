@@ -1,6 +1,8 @@
 name = "spotify-duo"
 main = "src/index.ts"
 compatibility_date = "2026-09-16"
+# Only the main address should answer, not one per uploaded version.
+preview_urls = false
 
 # Client ID is not a secret (it is public in the OAuth flow).
 # The client SECRET is never set here -- see: wrangler secret put SPOTIFY_CLIENT_SECRET
