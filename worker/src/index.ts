@@ -16,10 +16,10 @@ export default {
   async fetch(req: Request, env: Env): Promise<Response> {
     const url = new URL(req.url);
     switch (url.pathname) {
+      // Sign-in is switched off for now. Accounts already linked keep polling.
       case '/auth/login':
-        return handleLogin(env, url);
       case '/auth/callback':
-        return handleCallback(env, url);
+        return new Response('Not found', { status: 404 });
       case '/state':
         return handleState(req, env);
       case '/refresh':
