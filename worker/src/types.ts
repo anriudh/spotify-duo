@@ -8,7 +8,6 @@ export interface UserRow {
   id: string;
   display_name: string;
   device_token: string | null;
-  pending_state: string | null;
   refresh_token: string | null;
   access_token: string | null;
   token_expires_at: number | null;

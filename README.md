@@ -133,8 +133,17 @@ The client secret lives only in Cloudflare — never on disk, never committed:
 npx wrangler secret put SPOTIFY_CLIENT_SECRET
 ```
 
-(`worker/.dev.vars`, gitignored, holds it for `wrangler dev`.) Then each person visits
-`/auth/login?u=<id>` once and gets a device token for their phone.
+(`worker/.dev.vars`, gitignored, holds it for `wrangler dev`.)
+
+Each row in `users` accepts one Spotify account, and a new database has none set. Each person opens
+`/auth/login` once; the page turns them away but shows their account ID. Store it against their row
+(`person_a` or `person_b`):
+
+```bash
+npx wrangler d1 execute spotify-duo --remote --command "UPDATE users SET spotify_account_id = '<account id>' WHERE id = 'person_a'"
+```
+
+Signing in again then shows a device token for their phone.
 
 ### Android
 
@@ -154,8 +163,8 @@ it to taste; 3×1 and 4×1 use the compact layout.
 
 | Route | Purpose |
 |---|---|
-| `GET /auth/login?u=<id>` | Starts Spotify OAuth for that user |
-| `GET /auth/callback` | Completes it and shows the device token once |
+| `GET /auth/login` | Starts Spotify OAuth |
+| `GET /auth/callback` | Matches the Spotify account to its user and shows the device token once |
 | `GET /state` | Both users as JSON, with `is_self` marking the caller. `Authorization: Bearer <device_token>`. Honours `If-None-Match` → `304` while nothing changes |
 | `POST /refresh` | Polls both accounts now. Once per 5s per caller |
 | `POST /me` | `{"display_name": "…"}`, 1–20 chars — how the caller appears on the *other* phone |
@@ -166,6 +175,7 @@ it to taste; 3×1 and 4×1 use the compact layout.
 worker/
 ├── wrangler.toml     cron, D1 binding, client ID (public)
 ├── schema.sql        users + playback
+├── test/             sign-in tests (`npm test`)
 └── src/
     ├── index.ts      routes, poll-on-read, history guard, cron
     ├── spotify.ts    token refresh, /me/player, recently-played

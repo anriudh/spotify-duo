@@ -2,7 +2,6 @@ CREATE TABLE IF NOT EXISTS users (
   id               TEXT PRIMARY KEY,
   display_name     TEXT NOT NULL,
   device_token     TEXT,
-  pending_state    TEXT,
   refresh_token    TEXT,
   access_token     TEXT,
   token_expires_at INTEGER,

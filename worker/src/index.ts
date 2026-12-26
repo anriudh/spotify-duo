@@ -12,14 +12,18 @@ const FORCED_REFRESH_COOLDOWN_MS = 5_000;
  */
 const STALE_AFTER_MS = 15_000;
 
+/** How long someone has to get through Spotify's login page. */
+const LOGIN_TTL_MS = 10 * 60_000;
+const STATE_COOKIE = '__Host-login_state';
+
 export default {
   async fetch(req: Request, env: Env): Promise<Response> {
     const url = new URL(req.url);
     switch (url.pathname) {
-      // Sign-in is switched off for now. Accounts already linked keep polling.
       case '/auth/login':
+        return handleLogin(env, url);
       case '/auth/callback':
-        return new Response('Not found', { status: 404 });
+        return handleCallback(req, env, url);
       case '/state':
         return handleState(req, env);
       case '/refresh':
@@ -33,36 +37,16 @@ export default {
 
   async scheduled(_c: ScheduledController, env: Env): Promise<void> {
     await pollAll(env);
-    await fillPins(env);
   },
 };
 
 /**
- * One-off: records which Spotify account each already linked user is, from the
- * token stored for them. To be removed once both rows are filled.
+ * Sign-in names no user: which row it belongs to is decided by the Spotify
+ * account that comes back. The state lives only in this browser's cookie, so
+ * starting a sign-in writes nothing to the database.
  */
-async function fillPins(env: Env): Promise<void> {
-  for (const user of await db.listUsers(env)) {
-    if (user.spotify_account_id || !user.refresh_token) continue;
-    try {
-      const token = await getFreshAccessToken(env, user);
-      const accountId = token && (await fetchAccountId(token));
-      if (accountId) await db.pinAccount(env, user.id, accountId);
-    } catch (err) {
-      console.error('pin fill failed:', String(err));
-    }
-  }
-}
-
-async function handleLogin(env: Env, url: URL): Promise<Response> {
-  const userId = url.searchParams.get('u');
-  if (!userId) return new Response('Missing ?u=', { status: 400 });
-
-  const user = await db.getUser(env, userId);
-  if (!user) return new Response('Unknown user', { status: 404 });
-
-  const state = crypto.randomUUID();
-  await db.setPendingState(env, user.id, state);
+function handleLogin(env: Env, url: URL): Response {
+  const state = `${Date.now()}.${crypto.randomUUID()}`;
 
   const authorize = new URL('https://accounts.spotify.com/authorize');
   authorize.searchParams.set('client_id', env.SPOTIFY_CLIENT_ID);
@@ -70,26 +54,50 @@ async function handleLogin(env: Env, url: URL): Promise<Response> {
   authorize.searchParams.set('redirect_uri', `${url.origin}/auth/callback`);
   authorize.searchParams.set('scope', SCOPES);
   authorize.searchParams.set('state', state);
-  return Response.redirect(authorize.toString(), 302);
+  return new Response(null, {
+    status: 302,
+    headers: {
+      Location: authorize.toString(),
+      'Set-Cookie': stateCookie(state, LOGIN_TTL_MS / 1000),
+      'Cache-Control': 'no-store',
+    },
+  });
 }
 
-async function handleCallback(env: Env, url: URL): Promise<Response> {
-  const code = url.searchParams.get('code');
+/** Nothing is stored until Spotify has named the account and a row is pinned to it. */
+async function handleCallback(req: Request, env: Env, url: URL): Promise<Response> {
   const state = url.searchParams.get('state');
-  if (!code || !state) return new Response('Missing code or state', { status: 400 });
+  if (!state || state !== readStateCookie(req) || !isFresh(state)) {
+    return authPage(400, 'This sign-in has expired', '<p>Start again from the app, and finish in the same browser.</p>');
+  }
 
-  const user = await db.getUserByPendingState(env, state);
-  if (!user) return new Response('Unrecognised state', { status: 400 });
+  const code = url.searchParams.get('code');
+  if (!code) return authPage(400, 'Spotify sign-in was not completed', '<p>Start again from the app.</p>');
 
   let tok;
   try {
     tok = await exchangeCode(env, code, `${url.origin}/auth/callback`);
   } catch (err) {
-    // Surfaced rather than thrown: an opaque 1101 here is indistinguishable
-    // from the Worker being broken, and Spotify's own error names the cause.
-    return errorPage('Could not complete Spotify login', String(err));
+    console.error('sign-in failed:', String(err));
+    return authPage(502, 'Could not complete Spotify sign-in', '<p>Start again from the app.</p>');
   }
-  if (!tok.refresh_token) return errorPage('Spotify returned no refresh token', 'Re-run the login flow.');
+
+  const accountId = await fetchAccountId(tok.access_token);
+  if (!accountId) {
+    return authPage(502, 'Spotify did not confirm the account', '<p>Nothing was changed. Try again in a minute.</p>');
+  }
+
+  const user = await db.getUserByAccountId(env, accountId);
+  if (!user) {
+    return authPage(
+      403,
+      'This Spotify account is not set up here',
+      `<p>Nothing was changed. The account's ID, for whoever runs this:</p><p class="code">${escapeHtml(accountId)}</p>`,
+    );
+  }
+  if (!tok.refresh_token) {
+    return authPage(502, 'Spotify returned no refresh token', '<p>Start again from the app.</p>');
+  }
 
   const deviceToken = user.device_token ?? crypto.randomUUID().replace(/-/g, '');
   await db.saveLinkedTokens(
@@ -99,16 +107,30 @@ async function handleCallback(env: Env, url: URL): Promise<Response> {
     deviceToken,
   );
 
-  return new Response(
-    `<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1">
-     <body style="font-family:system-ui;padding:2rem;line-height:1.5">
-       <h2>${escapeHtml(user.display_name)} is linked</h2>
-       <p>Paste this device token into the Android app. It is shown once per login:</p>
-       <p style="font-family:ui-monospace,monospace;font-size:1.1rem;word-break:break-all;
-                 background:#f4f4f5;padding:.75rem;border-radius:.5rem">${deviceToken}</p>
-     </body>`,
-    { headers: { 'Content-Type': 'text/html; charset=utf-8' } },
+  return authPage(
+    200,
+    `${user.display_name} is linked`,
+    `<p>Paste this device token into the Android app. It is shown once per login:</p><p class="code">${deviceToken}</p>`,
   );
+}
+
+/** `__Host-` makes the browser refuse the cookie unless this exact host set it over HTTPS. */
+function stateCookie(value: string, maxAgeSeconds: number): string {
+  return `${STATE_COOKIE}=${value}; Path=/; Max-Age=${maxAgeSeconds}; HttpOnly; Secure; SameSite=Lax`;
+}
+
+function readStateCookie(req: Request): string | null {
+  for (const part of (req.headers.get('Cookie') ?? '').split(';')) {
+    const [name, value] = part.trim().split('=');
+    if (name === STATE_COOKIE && value) return value;
+  }
+  return null;
+}
+
+/** The state starts with its issue time, so an old one fails even if the browser kept the cookie. */
+function isFresh(state: string): boolean {
+  const age = Date.now() - Number(state.split('.')[0]);
+  return age >= 0 && age <= LOGIN_TTL_MS;
 }
 
 async function requireUser(req: Request, env: Env): Promise<UserRow | null> {
@@ -309,14 +331,31 @@ function escapeHtml(s: string): string {
   return s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 }
 
-function errorPage(title: string, detail: string): Response {
+/** Every way a sign-in can end. Clearing the cookie is what makes a state single use. `body` is HTML. */
+function authPage(status: number, title: string, body: string): Response {
+  const nonce = crypto.randomUUID();
   return new Response(
-    `<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1">
-     <body style="font-family:system-ui;padding:2rem;line-height:1.5">
-       <h2>${escapeHtml(title)}</h2>
-       <pre style="white-space:pre-wrap;word-break:break-word;background:#f4f4f5;
-                   padding:.75rem;border-radius:.5rem">${escapeHtml(detail)}</pre>
-     </body>`,
-    { status: 502, headers: { 'Content-Type': 'text/html; charset=utf-8' } },
+    `<!doctype html><html lang="en"><meta charset="utf-8">
+     <meta name="viewport" content="width=device-width,initial-scale=1">
+     <title>Spotify Duo</title>
+     <style nonce="${nonce}">
+       body { font-family: system-ui; padding: 2rem; line-height: 1.5 }
+       .code { font-family: ui-monospace, monospace; font-size: 1.1rem; word-break: break-all;
+               background: #f4f4f5; padding: .75rem; border-radius: .5rem }
+     </style>
+     <h2>${escapeHtml(title)}</h2>
+     ${body}</html>`,
+    {
+      status,
+      headers: {
+        'Content-Type': 'text/html; charset=utf-8',
+        'Set-Cookie': stateCookie('', 0),
+        'Cache-Control': 'no-store',
+        'Referrer-Policy': 'no-referrer',
+        'Content-Security-Policy':
+          `default-src 'none'; style-src 'nonce-${nonce}'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`,
+        'X-Content-Type-Options': 'nosniff',
+      },
+    },
   );
 }

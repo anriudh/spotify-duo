@@ -1,15 +1,11 @@
 import type { Env, PlaybackRow, PlayerSnapshot, UserRow } from './types';
 
-export async function getUser(env: Env, id: string): Promise<UserRow | null> {
-  return env.DB.prepare('SELECT * FROM users WHERE id = ?').bind(id).first<UserRow>();
-}
-
 export async function getUserByDeviceToken(env: Env, token: string): Promise<UserRow | null> {
   return env.DB.prepare('SELECT * FROM users WHERE device_token = ?').bind(token).first<UserRow>();
 }
 
-export async function getUserByPendingState(env: Env, state: string): Promise<UserRow | null> {
-  return env.DB.prepare('SELECT * FROM users WHERE pending_state = ?').bind(state).first<UserRow>();
+export async function getUserByAccountId(env: Env, accountId: string): Promise<UserRow | null> {
+  return env.DB.prepare('SELECT * FROM users WHERE spotify_account_id = ?').bind(accountId).first<UserRow>();
 }
 
 export async function listUsers(env: Env): Promise<UserRow[]> {
@@ -26,10 +22,6 @@ export async function listPlayback(env: Env): Promise<PlaybackRow[]> {
   return res.results ?? [];
 }
 
-export async function setPendingState(env: Env, userId: string, state: string): Promise<void> {
-  await env.DB.prepare('UPDATE users SET pending_state = ? WHERE id = ?').bind(state, userId).run();
-}
-
 export async function saveLinkedTokens(
   env: Env,
   userId: string,
@@ -39,7 +31,7 @@ export async function saveLinkedTokens(
   await env.DB.prepare(
     `UPDATE users
        SET refresh_token = ?, access_token = ?, token_expires_at = ?,
-           device_token = ?, pending_state = NULL
+           device_token = ?
      WHERE id = ?`,
   ).bind(tokens.refresh_token, tokens.access_token, tokens.expires_at, deviceToken, userId).run();
 }
@@ -66,12 +58,6 @@ export async function clearLink(env: Env, userId: string): Promise<void> {
   await env.DB.prepare(
     'UPDATE users SET refresh_token = NULL, access_token = NULL, token_expires_at = NULL WHERE id = ?',
   ).bind(userId).run();
-}
-
-/** Only ever fills an empty pin, so it cannot move a row to another account. */
-export async function pinAccount(env: Env, userId: string, accountId: string): Promise<void> {
-  await env.DB.prepare('UPDATE users SET spotify_account_id = ? WHERE id = ? AND spotify_account_id IS NULL')
-    .bind(accountId, userId).run();
 }
 
 export async function setDisplayName(env: Env, userId: string, name: string): Promise<void> {
