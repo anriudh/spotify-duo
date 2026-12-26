@@ -8,11 +8,13 @@
     "db:local": "wrangler d1 execute spotify-duo --local --file=./schema.sql",
     "db:remote": "wrangler d1 execute spotify-duo --remote --file=./schema.sql",
     "tail": "wrangler tail",
-    "typecheck": "tsc"
+    "typecheck": "tsc",
+    "test": "vitest run"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "^5.20260916.1",
     "typescript": "^7.0.2",
+    "vitest": "^5.1.2",
     "wrangler": "^4.132.0"
   }
 }

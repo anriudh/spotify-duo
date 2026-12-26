@@ -13,6 +13,8 @@ export interface UserRow {
   access_token: string | null;
   token_expires_at: number | null;
   last_forced_at: number;
+  /** The one Spotify account this row belongs to. Null means nobody can sign in to it. */
+  spotify_account_id: string | null;
 }
 
 export interface PlaybackRow {

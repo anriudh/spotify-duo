@@ -3,6 +3,7 @@ import type { Env, PlayerSnapshot, TokenResponse, UserRow } from './types';
 
 const TOKEN_URL = 'https://accounts.spotify.com/api/token';
 const API = 'https://api.spotify.com/v1';
+const PROFILE_TIMEOUT_MS = 10_000;
 
 export const SCOPES = 'user-read-currently-playing user-read-playback-state user-read-recently-played';
 
@@ -50,6 +51,29 @@ export async function getFreshAccessToken(env: Env, user: UserRow): Promise<stri
   const expiresAt = now + tok.expires_in * 1000;
   await db.saveAccessToken(env, user.id, tok.access_token, expiresAt, tok.refresh_token);
   return tok.access_token;
+}
+
+/**
+ * Which Spotify account an access token belongs to, or null if Spotify would
+ * not say. `account_id` rather than `id`: Spotify documents it as the immutable
+ * one, meant for account linking.
+ */
+export async function fetchAccountId(accessToken: string): Promise<string | null> {
+  try {
+    const res = await fetch(`${API}/me`, {
+      headers: { Authorization: `Bearer ${accessToken}` },
+      signal: AbortSignal.timeout(PROFILE_TIMEOUT_MS),
+    });
+    if (!res.ok) {
+      console.warn(`profile request failed: ${res.status}`);
+      return null;
+    }
+    const body = await res.json<{ account_id?: unknown } | null>();
+    return typeof body?.account_id === 'string' && body.account_id ? body.account_id : null;
+  } catch (err) {
+    console.warn('profile request failed:', String(err));
+    return null;
+  }
 }
 
 /**

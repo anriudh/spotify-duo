@@ -68,6 +68,12 @@ export async function clearLink(env: Env, userId: string): Promise<void> {
   ).bind(userId).run();
 }
 
+/** Only ever fills an empty pin, so it cannot move a row to another account. */
+export async function pinAccount(env: Env, userId: string, accountId: string): Promise<void> {
+  await env.DB.prepare('UPDATE users SET spotify_account_id = ? WHERE id = ? AND spotify_account_id IS NULL')
+    .bind(accountId, userId).run();
+}
+
 export async function setDisplayName(env: Env, userId: string, name: string): Promise<void> {
   await env.DB.prepare('UPDATE users SET display_name = ? WHERE id = ?').bind(name, userId).run();
 }

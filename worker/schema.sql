@@ -6,7 +6,9 @@ CREATE TABLE IF NOT EXISTS users (
   refresh_token    TEXT,
   access_token     TEXT,
   token_expires_at INTEGER,
-  last_forced_at   INTEGER NOT NULL DEFAULT 0
+  last_forced_at   INTEGER NOT NULL DEFAULT 0,
+  -- account_id from GET /v1/me: the one Spotify account this row belongs to.
+  spotify_account_id TEXT
 );
 
 CREATE TABLE IF NOT EXISTS playback (
@@ -27,6 +29,7 @@ CREATE TABLE IF NOT EXISTS playback (
 );
 
 CREATE UNIQUE INDEX IF NOT EXISTS idx_users_device_token ON users(device_token);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_users_spotify_account ON users(spotify_account_id);
 
 -- IDs are opaque. Real names live only in display_name, set from the app via POST /me.
 INSERT OR IGNORE INTO users (id, display_name) VALUES ('person_a', 'Person A'), ('person_b', 'Person B');

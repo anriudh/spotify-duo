@@ -1,5 +1,5 @@
 import * as db from './db';
-import { SCOPES, exchangeCode, fetchPlayer, fetchRecentlyPlayed, getFreshAccessToken } from './spotify';
+import { SCOPES, exchangeCode, fetchAccountId, fetchPlayer, fetchRecentlyPlayed, getFreshAccessToken } from './spotify';
 import type { Env, PlaybackRow, UserRow } from './types';
 
 const FORCED_REFRESH_COOLDOWN_MS = 5_000;
@@ -33,8 +33,26 @@ export default {
 
   async scheduled(_c: ScheduledController, env: Env): Promise<void> {
     await pollAll(env);
+    await fillPins(env);
   },
 };
+
+/**
+ * One-off: records which Spotify account each already linked user is, from the
+ * token stored for them. To be removed once both rows are filled.
+ */
+async function fillPins(env: Env): Promise<void> {
+  for (const user of await db.listUsers(env)) {
+    if (user.spotify_account_id || !user.refresh_token) continue;
+    try {
+      const token = await getFreshAccessToken(env, user);
+      const accountId = token && (await fetchAccountId(token));
+      if (accountId) await db.pinAccount(env, user.id, accountId);
+    } catch (err) {
+      console.error('pin fill failed:', String(err));
+    }
+  }
+}
 
 async function handleLogin(env: Env, url: URL): Promise<Response> {
   const userId = url.searchParams.get('u');
