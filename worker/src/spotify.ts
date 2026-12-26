@@ -54,6 +54,15 @@ export async function getFreshAccessToken(env: Env, user: UserRow): Promise<stri
 }
 
 /**
+ * Why Spotify refused, for the log. A 429 with reason QUOTA_EXCEEDED is a used-up
+ * quota and can last far longer than a plain rate limit; Retry-After is in seconds.
+ */
+async function describeFailure(res: Response): Promise<string> {
+  const body = await res.json<any>().catch(() => null);
+  return `${res.status} reason=${body?.error?.reason ?? 'none'} retry-after=${res.headers.get('Retry-After') ?? 'none'}`;
+}
+
+/**
  * Which Spotify account an access token belongs to, or null if Spotify would
  * not say. `account_id` rather than `id`: Spotify documents it as the immutable
  * one, meant for account linking.
@@ -65,7 +74,7 @@ export async function fetchAccountId(accessToken: string): Promise<string | null
       signal: AbortSignal.timeout(PROFILE_TIMEOUT_MS),
     });
     if (!res.ok) {
-      console.warn(`profile request failed: ${res.status}`);
+      console.warn(`profile request failed: ${await describeFailure(res)}`);
       return null;
     }
     const body = await res.json<{ account_id?: unknown } | null>();
@@ -130,7 +139,10 @@ export async function fetchRecentlyPlayed(accessToken: string): Promise<PlayerSn
   const res = await fetch(`${API}/me/player/recently-played?limit=1`, {
     headers: { Authorization: `Bearer ${accessToken}` },
   });
-  if (!res.ok) return null;
+  if (!res.ok) {
+    console.warn(`history request failed: ${await describeFailure(res)}`);
+    return null;
+  }
 
   const body = await res.json<any>();
   const item = body?.items?.[0];
