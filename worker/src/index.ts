@@ -12,6 +12,13 @@ const FORCED_REFRESH_COOLDOWN_MS = 5_000;
  */
 const STALE_AFTER_MS = 15_000;
 
+/**
+ * How often the cron asks for listening history while someone is idle. Spotify's
+ * quota for it is small and seems shared with GET /v1/me, which sign-in needs: asking
+ * every minute used it up and got both refused for hours.
+ */
+const HISTORY_EVERY_MINUTES = 30;
+
 /** How long someone has to get through Spotify's login page. */
 const LOGIN_TTL_MS = 10 * 60_000;
 const STATE_COOKIE = '__Host-login_state';
@@ -35,8 +42,8 @@ export default {
     }
   },
 
-  async scheduled(_c: ScheduledController, env: Env): Promise<void> {
-    await pollAll(env);
+  async scheduled(c: ScheduledController, env: Env): Promise<void> {
+    await pollAll(env, new Date(c.scheduledTime).getUTCMinutes() % HISTORY_EVERY_MINUTES === 0);
   },
 };
 
@@ -268,18 +275,18 @@ function etagFor(playback: PlaybackRow[], users: UserRow[], callerId: string): s
   return `W/"${(h >>> 0).toString(36)}"`;
 }
 
-async function pollAll(env: Env): Promise<void> {
+async function pollAll(env: Env, historyDue = false): Promise<void> {
   const users = await db.listUsers(env);
   // Isolated per user so one failure cannot stop the other, but never silent:
   // a swallowed error here looks identical to "nobody is listening".
   await Promise.all(
     users.map((u) =>
-      pollUser(env, u).catch((err) => console.error(`poll failed for ${u.id}:`, String(err))),
+      pollUser(env, u, historyDue).catch((err) => console.error(`poll failed for ${u.id}:`, String(err))),
     ),
   );
 }
 
-async function pollUser(env: Env, user: UserRow): Promise<void> {
+async function pollUser(env: Env, user: UserRow, historyDue: boolean): Promise<void> {
   const token = await getFreshAccessToken(env, user);
   if (!token) return;
 
@@ -299,6 +306,14 @@ async function pollUser(env: Env, user: UserRow): Promise<void> {
   }
 
   const prev = await db.getPlayback(env, user.id);
+
+  // The player is checked every minute, so history only adds what started and
+  // ended between two checks. Worth asking when playback stops, then rarely.
+  if (!historyDue && prev?.is_playing !== 1) {
+    await db.markStopped(env, user.id, now, false);
+    return;
+  }
+
   const recent = await fetchRecentlyPlayed(token);
   if (recent) {
     // Recently-played lags: a track only enters it after ~30s of play, and the

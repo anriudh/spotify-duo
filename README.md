@@ -66,6 +66,10 @@ recently than history's timestamp, it keeps that track and only marks it stopped
 only when it's genuinely newer (you listened while nobody was looking). The 1-minute cron is what
 makes those observations exist even when neither phone is polling.
 
+History is asked for only when playback stops and every 30 minutes while idle. Spotify's quota for it
+is small, and asking every minute uses it up. The cost: a song that starts and ends between two
+checks can take up to half an hour to show.
+
 ### When the widget refreshes
 
 | Situation | Handling |

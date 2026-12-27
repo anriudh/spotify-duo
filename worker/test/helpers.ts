@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { vi } from 'vitest';
-import type { Env, UserRow } from '../src/types';
+import type { Env, PlaybackRow, UserRow } from '../src/types';
 
 export const ORIGIN = 'https://duo.test';
 
@@ -17,6 +17,11 @@ export function makeEnv() {
     run: async () => sqlite.prepare(sql).run(...args),
   });
 
+  const update = (table: string, key: string, id: string, values: object) =>
+    sqlite
+      .prepare(`UPDATE ${table} SET ${Object.keys(values).map((c) => `${c} = ?`).join(', ')} WHERE ${key} = ?`)
+      .run(...(Object.values(values) as any[]), id);
+
   const env = {
     DB: { prepare: (sql: string) => statement(sql) },
     SPOTIFY_CLIENT_ID: 'client-id',
@@ -26,12 +31,10 @@ export function makeEnv() {
   return {
     env,
     row: (id: string) => ({ ...sqlite.prepare('SELECT * FROM users WHERE id = ?').get(id) }) as unknown as UserRow,
-    set: (id: string, values: Partial<UserRow>) => {
-      const cols = Object.keys(values);
-      sqlite
-        .prepare(`UPDATE users SET ${cols.map((c) => `${c} = ?`).join(', ')} WHERE id = ?`)
-        .run(...(Object.values(values) as any[]), id);
-    },
+    playback: (id: string) =>
+      ({ ...sqlite.prepare('SELECT * FROM playback WHERE user_id = ?').get(id) }) as unknown as PlaybackRow,
+    set: (id: string, values: Partial<UserRow>) => update('users', 'id', id, values),
+    setPlayback: (id: string, values: Partial<PlaybackRow>) => update('playback', 'user_id', id, values),
   };
 }
 
