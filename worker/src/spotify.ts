@@ -41,15 +41,18 @@ export async function getFreshAccessToken(env: Env, user: UserRow): Promise<stri
     body: new URLSearchParams({ grant_type: 'refresh_token', refresh_token: user.refresh_token }),
   });
 
-  if (res.status === 400) {
-    await db.clearLink(env, user.id);
+  if (!res.ok) {
+    // Only invalid_grant is about this user's token. Anything else, such as a
+    // wrong client secret, would otherwise sign everyone out.
+    const { error } = await res.json<any>().catch(() => null) ?? {};
+    console.warn(`${user.id}: token refresh failed: ${res.status} ${error ?? ''}`);
+    if (error === 'invalid_grant') await db.clearLink(env, user.id, user.refresh_token);
     return null;
   }
-  if (!res.ok) return null;
 
   const tok = await res.json<TokenResponse>();
   const expiresAt = now + tok.expires_in * 1000;
-  await db.saveAccessToken(env, user.id, tok.access_token, expiresAt, tok.refresh_token);
+  await db.saveAccessToken(env, user.id, user.refresh_token, tok.access_token, expiresAt, tok.refresh_token);
   return tok.access_token;
 }
 

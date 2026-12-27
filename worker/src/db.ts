@@ -36,28 +36,30 @@ export async function saveLinkedTokens(
   ).bind(tokens.refresh_token, tokens.access_token, tokens.expires_at, deviceToken, userId).run();
 }
 
+/**
+ * Both writes below apply only while the row still holds the refresh token the
+ * caller used. Otherwise a sign-in, or another poll, has replaced it meanwhile
+ * and an answer about the old token must not touch the new one.
+ */
 export async function saveAccessToken(
   env: Env,
   userId: string,
+  usedRefreshToken: string,
   accessToken: string,
   expiresAt: number,
-  refreshToken?: string,
+  newRefreshToken: string | undefined,
 ): Promise<void> {
-  if (refreshToken) {
-    await env.DB.prepare(
-      'UPDATE users SET access_token = ?, token_expires_at = ?, refresh_token = ? WHERE id = ?',
-    ).bind(accessToken, expiresAt, refreshToken, userId).run();
-    return;
-  }
-  await env.DB.prepare('UPDATE users SET access_token = ?, token_expires_at = ? WHERE id = ?')
-    .bind(accessToken, expiresAt, userId).run();
+  await env.DB.prepare(
+    'UPDATE users SET access_token = ?, token_expires_at = ?, refresh_token = ? WHERE id = ? AND refresh_token = ?',
+  ).bind(accessToken, expiresAt, newRefreshToken ?? usedRefreshToken, userId, usedRefreshToken).run();
 }
 
 /** Clears the refresh token so /state can report that this user must log in again. */
-export async function clearLink(env: Env, userId: string): Promise<void> {
+export async function clearLink(env: Env, userId: string, usedRefreshToken: string): Promise<void> {
   await env.DB.prepare(
-    'UPDATE users SET refresh_token = NULL, access_token = NULL, token_expires_at = NULL WHERE id = ?',
-  ).bind(userId).run();
+    `UPDATE users SET refresh_token = NULL, access_token = NULL, token_expires_at = NULL
+     WHERE id = ? AND refresh_token = ?`,
+  ).bind(userId, usedRefreshToken).run();
 }
 
 export async function setDisplayName(env: Env, userId: string, name: string): Promise<void> {

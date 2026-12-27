@@ -91,7 +91,7 @@ async function handleCallback(req: Request, env: Env, url: URL): Promise<Respons
 
   const accountId = await fetchAccountId(tok.access_token);
   if (!accountId) {
-    return authPage(502, 'Spotify did not confirm the account', '<p>Nothing was changed. Try again in a minute.</p>');
+    return authPage(502, 'Spotify did not confirm the account', '<p>Nothing was changed. Try again later.</p>');
   }
 
   const user = await db.getUserByAccountId(env, accountId);
